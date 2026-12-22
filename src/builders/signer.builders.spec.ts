@@ -448,7 +448,7 @@ ${encodeIcrcAccount({owner: rawArgs.to.owner, subaccount: fromNullable(rawArgs.t
     describeArgsEncoding({
       fn: buildContentMessageIcrc1Transfer,
       recordClass: Icrc1Idl.TransferArgs,
-      rawArgs: rawArgs
+      rawArgs
     });
 
     it('should throw error if arg is too long', async () => {
