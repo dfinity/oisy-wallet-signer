@@ -1,6 +1,7 @@
 import {assertNonNullish, base64ToUint8Array} from '@dfinity/utils';
 import {mapTokenMetadata, type IcrcTokenMetadata} from '@icp-sdk/canisters/ledger/icrc';
 import {uint8ToBuf} from '@icp-sdk/core/agent';
+import {IDL} from '@icp-sdk/core/candid';
 import {Ed25519KeyIdentity} from '@icp-sdk/core/identity';
 import type {Mock, MockInstance} from 'vitest';
 import {Icrc21Canister} from '../api/icrc21-canister.api';
@@ -608,6 +609,75 @@ describe('Signer services', () => {
               owner: owner.getPrincipal(),
               subaccount: [new Uint8Array(33).fill(1)]
             }
+          }
+        });
+
+        it('should return error and not prompt a consent message', async () => {
+          spyIcrc21CanisterConsentMessage.mockRejectedValue(new Error('Test Error'));
+          spySignerApiLedgerMedatada.mockResolvedValue(mockIcrcLedgerMetadata);
+
+          const prompt = vi.fn();
+
+          const result = await signerService.assertAndPromptConsentMessage({
+            notify,
+            params: {
+              ...params,
+              method: 'icrc1_transfer',
+              arg
+            },
+            prompt,
+            options: signerOptions
+          });
+
+          expect(result).toEqual({result: 'error'});
+
+          expect(prompt).not.toHaveBeenCalledWith(expect.objectContaining({status: 'result'}));
+        });
+
+        it('should trigger prompt "error" with the error of the consent message call', async () => {
+          const error = new Error('Test Error');
+
+          spyIcrc21CanisterConsentMessage.mockRejectedValue(error);
+          spySignerApiLedgerMedatada.mockResolvedValue(mockIcrcLedgerMetadata);
+
+          const prompt = vi.fn();
+
+          await signerService.assertAndPromptConsentMessage({
+            notify,
+            params: {
+              ...params,
+              method: 'icrc1_transfer',
+              arg
+            },
+            prompt,
+            options: signerOptions
+          });
+
+          expect(prompt).toHaveBeenCalledWith({
+            origin: testOrigin,
+            status: 'error',
+            details: error
+          });
+        });
+      });
+
+      describe('With arguments in another encoding than the expected type', () => {
+        const arg = encodeIdl({
+          recordClass: IDL.Record({
+            ...Object.fromEntries(Icrc1Idl.TransferArgs._fields),
+            extra: IDL.Nat
+          }),
+          rawArgs: {
+            amount: 1_000_000_000_000n,
+            created_at_time: [],
+            fee: [],
+            from_subaccount: [],
+            memo: [],
+            to: {
+              owner: owner.getPrincipal(),
+              subaccount: []
+            },
+            extra: 1n
           }
         });
 

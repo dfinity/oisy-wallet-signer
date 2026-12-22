@@ -1,5 +1,6 @@
-import {fromNullable, isNullish, nonNullish} from '@dfinity/utils';
+import {fromNullable, isNullish, nonNullish, uint8ArraysEqual} from '@dfinity/utils';
 import {encodeIcrcAccount} from '@icp-sdk/canisters/ledger/icrc';
+import {IDL} from '@icp-sdk/core/candid';
 import {
   ICRC1_SUBACCOUNT_LENGTH_BYTES,
   MAX_CONSENT_MESSAGE_ARG_SIZE_BYTES
@@ -44,7 +45,7 @@ export const buildContentMessageIcrc1Transfer: SignerBuilderFn = async ({
       to: {owner: toOwner, subaccount: toSubaccount},
       fee,
       memo
-    } = decodeIdl<Icrc1Did.TransferArgs>({
+    } = decodeArgs<Icrc1Did.TransferArgs>({
       recordClass: Icrc1Idl.TransferArgs,
       bytes: new Uint8Array(arg)
     });
@@ -127,7 +128,7 @@ export const buildContentMessageIcrc2Approve: SignerBuilderFn = async ({
       expires_at,
       fee: approveFee,
       memo
-    } = decodeIdl<Icrc2Did.ApproveArgs>({
+    } = decodeArgs<Icrc2Did.ApproveArgs>({
       recordClass: Icrc2Idl.ApproveArgs,
       bytes: new Uint8Array(arg)
     });
@@ -240,7 +241,7 @@ export const buildContentMessageIcrc2TransferFrom: SignerBuilderFn = async ({
       amount,
       fee,
       memo
-    } = decodeIdl<Icrc2Did.TransferFromArgs>({
+    } = decodeArgs<Icrc2Did.TransferFromArgs>({
       recordClass: Icrc2Idl.TransferFromArgs,
       bytes: new Uint8Array(arg)
     });
@@ -397,4 +398,35 @@ const assertSubaccountsLength = (subaccounts: ([] | [Uint8Array])[]) => {
       `A subaccount must be exactly ${ICRC1_SUBACCOUNT_LENGTH_BYTES} bytes long.`
     );
   }
+};
+
+export class ArgsEncodingError extends Error {}
+
+/**
+ * Decodes the arguments and validates that they are in the exact encoding of the expected type.
+ *
+ * The consent message has to describe exactly the bytes the canister receives. It is therefore only built when the decoded arguments, encoded again with the expected type, give exactly those bytes. Arguments in any other encoding, such as fields of another type, additional fields or another type table, are refused.
+ *
+ * @param {Object} params - The parameters for the function.
+ * @param {IDL.RecordClass} params.recordClass - The expected type of the arguments.
+ * @param {Uint8Array} params.bytes - The encoded arguments of the call.
+ * @returns {T} The decoded arguments.
+ * @throws {ArgsEncodingError} Throws an error if the decoded arguments do not encode back to the same bytes.
+ */
+const decodeArgs = <T>({
+  recordClass,
+  bytes
+}: {
+  recordClass: IDL.RecordClass;
+  bytes: Uint8Array;
+}): T => {
+  const args = decodeIdl<T>({recordClass, bytes});
+
+  const encoded = new Uint8Array(IDL.encode([recordClass], [args]));
+
+  if (!uint8ArraysEqual({a: encoded, b: bytes})) {
+    throw new ArgsEncodingError('The arguments are not encoded with the expected type.');
+  }
+
+  return args;
 };
