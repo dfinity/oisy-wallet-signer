@@ -23,6 +23,7 @@ import type {
 } from '../types/signer-builders';
 import {encodeIdl} from '../utils/idl.utils';
 import {
+  ArgsEncodingError,
   ArgSizeError,
   buildContentMessageIcrc1Transfer,
   buildContentMessageIcrc2Approve,
@@ -101,6 +102,70 @@ describe('Signer builders', () => {
   };
 
   const subaccountLengths = [0, 31, 33, 36];
+
+  const expectArgsEncodingError = (result: SignerBuildersResult) => {
+    expect('Err' in result).toBeTruthy();
+
+    const {Err} = result as SignerBuildersResultError;
+
+    expect(Err).toBeInstanceOf(ArgsEncodingError);
+    expect((Err as ArgsEncodingError).message).toEqual(
+      'The arguments are not encoded with the expected type.'
+    );
+  };
+
+  const describeArgsEncoding = ({
+    fn,
+    recordClass,
+    rawArgs
+  }: {
+    fn: SignerBuilderFn;
+    recordClass: IDL.RecordClass;
+    rawArgs: object;
+  }) => {
+    describe('With arguments in another encoding than the expected type', () => {
+      const fields = Object.fromEntries(recordClass._fields);
+
+      const build = ({
+        types,
+        values
+      }: {
+        types: Record<string, IDL.Type>;
+        values: object;
+      }): Promise<SignerBuildersResult> =>
+        fn({
+          arg: uint8ToBuf(
+            base64ToUint8Array(encodeIdl({recordClass: IDL.Record(types), rawArgs: values}))
+          ),
+          owner: owner.getPrincipal(),
+          token
+        });
+
+      it('should build a consent message for the same fields and types', async () => {
+        const result = await build({types: fields, values: rawArgs});
+
+        expect('Ok' in result).toBeTruthy();
+      });
+
+      it('should not build a consent message for an additional field', async () => {
+        const result = await build({
+          types: {...fields, extra: IDL.Nat},
+          values: {...rawArgs, extra: 1n}
+        });
+
+        expectArgsEncodingError(result);
+      });
+
+      it('should not build a consent message for a memo of another type', async () => {
+        const result = await build({
+          types: {...fields, memo: IDL.Opt(IDL.Text)},
+          values: {...rawArgs, memo: ['memo']}
+        });
+
+        expectArgsEncodingError(result);
+      });
+    });
+  };
 
   describe('icrc1_transfer', () => {
     const rawArgs: Icrc1Did.TransferArgs = {
@@ -378,6 +443,12 @@ ${encodeIcrcAccount({owner: rawArgs.to.owner, subaccount: fromNullable(rawArgs.t
 
         expectSubaccountLengthError(result);
       });
+    });
+
+    describeArgsEncoding({
+      fn: buildContentMessageIcrc1Transfer,
+      recordClass: Icrc1Idl.TransferArgs,
+      rawArgs: rawArgs
     });
 
     it('should throw error if arg is too long', async () => {
@@ -722,6 +793,12 @@ ${encodeIcrcAccount({owner: owner.getPrincipal()})}`
       });
     });
 
+    describeArgsEncoding({
+      fn: buildContentMessageIcrc2Approve,
+      recordClass: Icrc2Idl.ApproveArgs,
+      rawArgs: mockIcrcApproveRawArgs
+    });
+
     it('should throw error if arg is too long', async () => {
       await assertArgSize(buildContentMessageIcrc2Approve);
     });
@@ -1058,6 +1135,12 @@ ${encodeIcrcAccount({owner: mockIcrcTransferFromRawArgs.to.owner, subaccount: fr
 
         expectSubaccountLengthError(result);
       });
+    });
+
+    describeArgsEncoding({
+      fn: buildContentMessageIcrc2TransferFrom,
+      recordClass: Icrc2Idl.TransferFromArgs,
+      rawArgs: mockIcrcTransferFromRawArgs
     });
 
     it('should throw error if arg is too long', async () => {
